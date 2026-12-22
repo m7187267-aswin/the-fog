@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <meta name="description" content="PathShift — Automated, voice-enabled, Tamil/English safe navigation for everyone including non-readers, with live weather, fog alerts, and offline fallback." />
+  <title>PathShift — Easy Safe Navigation for Everyone</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="styles.css?v=6" />
+  <script>
+    if ("caches" in window) {
+      caches.keys().then(function(keys) {
+        keys.forEach(function(k) {
+          if (k !== "pathshift-realworld-v6") caches.delete(k);
+        });
+      });
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="icon.svg" alt="PathShift Logo" class="brand-logo" width="38" height="38" />
+        <div>
+          <h1>PathShift <span class="badge-tag">Auto · Everyone</span></h1>
+          <p class="subtitle" data-i18n="brandSubtitle">Auto safe navigation · Voice · Live Weather · For Everyone</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="netBadge" title="Connection status">
+          <span class="dot dot-online" id="netDot"></span>
+          <span id="netText" data-i18n="online">LIVE</span>
+        </div>
+
+        <select class="lang-select" id="langSelect" aria-label="Choose language" title="Switch language">
+          <option value="en">EN</option>
+          <option value="ta">தமிழ்</option>
+          <option value="hi">हिन्दी</option>
+          <option value="te">తెలుగు</option>
+          <option value="ml">മലയാളം</option>
+        </select>
+        <button class="btn btn-chip" id="btnEasyBig" title="Toggle Big Font / High-Contrast Mode for seniors &amp; low vision">A+</button>
+        <button class="btn btn-chip is-on" id="btnVoice" title="Toggle voice guidance">
+          <span aria-hidden="true">🔊</span>
+          <span id="btnVoiceLabel" data-i18n="voiceOn">Voice ON</span>
+        </button>
+        <button class="btn btn-chip" id="btnShare" title="Share route & safety alert">
+          <span aria-hidden="true">📤</span>
+          <span data-i18n="shareBtn">Share</span>
+        </button>
+        <a class="btn btn-chip" href="PathShift_Complete_Guide.pdf" download="PathShift_Complete_Guide.pdf" title="Download Complete PDF Guide" style="text-decoration:none;">
+          <span aria-hidden="true">📄</span>
+          <span>PDF</span>
+        </a>
+        <button class="btn btn-fog-cta" id="btnSimFog" title="Test fog alert (Shortcut: F)">
+          <span aria-hidden="true">🌫️</span>
+          <span id="btnSimFogLabel" data-i18n="simulateFog">Test Fog</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Big Traffic-Light Status Bar (understandable at a glance!) -->
+    <div class="safety-banner banner-safe" id="safetyBanner">
+      <span class="traffic-dot" id="trafficDot"></span>
+      <span id="safetyBannerText" data-i18n="statusLoading">Finding your exact location &amp; safest road...</span>
+      <span class="auto-badge" id="autoCheckBadge">AUTO ● 2m</span>
+    </div>
+
+    <!-- Big 1-Tap Visual Quick Strip (No reading or typing needed!) -->
+    <section class="easy-strip" aria-label="One-tap picture navigation">
+      <span class="easy-title" data-i18n="easyTitle">Tap a Picture — No Typing Needed:</span>
+      <div class="easy-buttons">
+        <button type="button" class="easy-btn" data-nearby="hospital">
+          <span class="easy-ico">🏥</span>
+          <span data-i18n="easyHospital">Hospital</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="bus_station">
+          <span class="easy-ico">🚌</span>
+          <span data-i18n="easyBus">Bus / Rail</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="fuel">
+          <span class="easy-ico">⛽</span>
+          <span data-i18n="easyPetrol">Petrol</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="police">
+          <span class="easy-ico">🚓</span>
+          <span data-i18n="easyPolice">Police</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="pharmacy">
+          <span class="easy-ico">💊</span>
+          <span>Pharmacy</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="fire_station">
+          <span class="easy-ico">🔥</span>
+          <span>Fire</span>
+        </button>
+        <button type="button" class="easy-btn" data-nearby="shelter">
+          <span class="easy-ico">🛡️</span>
+          <span>Shelter</span>
+        </button>
+        <a href="tel:108" class="easy-btn easy-sos">
+          <span class="easy-ico">📞</span>
+          <span data-i18n="easySos">Call 108</span>
+        </a>
+        <button type="button" class="easy-btn easy-read" id="btnReadGuide">
+          <span class="easy-ico">🔊</span>
+          <span data-i18n="easySpeak">Read Page</span>
+        </button>
+        <a href="#whatCanIDo" class="easy-btn easy-help-btn">
+          <span class="easy-ico">🆘</span>
+          <span>What Can I Do?</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Live Weather / Danger Alert Banner -->
+    <div class="alert-strip" id="globalAlert" hidden>
+      <span id="globalAlertText"></span>
+      <button class="alert-close" id="btnDismissAlert" aria-label="Dismiss alert">✕</button>
+    </div>
+
+    <!-- Main 3-Column App Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="panel panel-left">
+        <section class="card">
+          <div class="card-head">
+            <h2 data-i18n="secPlan">1. Where Are You Going?</h2>
+            <span class="mini-hint" id="gpsStatusBadge" data-i18n="secPlanHint">Auto GPS</span>
+          </div>
+
+          <div class="search-field">
+            <label for="fromInput" data-i18n="fromLabel">From (Your Spot)</label>
+            <div class="input-row">
+              <input id="fromInput" type="text" autocomplete="off" data-i18n-placeholder="fromPlaceholder" placeholder="Type or speak your start..." />
+              <button class="icon-btn" id="btnGps" title="Auto detect my real GPS location">📍</button>
+            </div>
+            <ul class="suggestions" id="fromSuggestions" hidden></ul>
+          </div>
+
+          <div class="gps-actions-row">
+            <button type="button" class="pin-btn" id="btnPinExact">🎯 <span data-i18n="pinMySpot">Pin Exact Spot</span></button>
+            <button type="button" class="link-btn" id="btnSwap">⇅ <span data-i18n="swapBtn">Swap</span></button>
+          </div>
+          <p class="gps-accuracy-note" id="gpsAccuracyNote" data-i18n="gpsNotePending">
+            Click 📍 GPS or drag the blue pin on the map if location looks off.
+          </p>
+
+          <div class="search-field" style="margin-top:8px;">
+            <label for="toInput" data-i18n="toLabel">To (Destination)</label>
+            <div class="input-row">
+              <input id="toInput" type="text" autocomplete="off" data-i18n-placeholder="toPlaceholder" placeholder="Type or tap mic to speak..." />
+              <button class="icon-btn mic-btn" id="btnMicTo" title="Speak destination name">🎤</button>
+            </div>
+            <ul class="suggestions" id="toSuggestions" hidden></ul>
+          </div>
+
+          <div class="field-group">
+            <label data-i18n="travelMode">Travel Mode</label>
+            <div class="segmented" id="travelModeGroup">
+              <button type="button" class="seg-btn active" data-travel="driving">🚗 <span data-i18n="modeCar">Car/Auto</span></button>
+              <button type="button" class="seg-btn" data-travel="bike">🛵 <span data-i18n="modeBike">Bike</span></button>
+              <button type="button" class="seg-btn" data-travel="foot">🚶 <span data-i18n="modeWalk">Walk</span></button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label data-i18n="priorityLabel">Priority</label>
+            <div class="segmented" id="priorityGroup">
+              <button type="button" class="seg-btn" data-prio="fastest" data-i18n="prioFastest">Fast</button>
+              <button type="button" class="seg-btn active" data-prio="balanced" data-i18n="prioBalanced">Balanced</button>
+              <button type="button" class="seg-btn" data-prio="safest" data-i18n="prioSafest">Safest</button>
+            </div>
+          </div>
+
+          <button class="btn btn-primary full-width" id="btnFindRoute" data-i18n="findRoute">Show Safe Route</button>
+
+          <div class="quick-presets">
+            <span class="preset-label" data-i18n="quickCities">Or pick a city:</span>
+            <div class="preset-chips">
+              <button type="button" class="preset-chip" data-preset="chennai">Chennai</button>
+              <button type="button" class="preset-chip" data-preset="coimbatore">Coimbatore</button>
+              <button type="button" class="preset-chip" data-preset="madurai">Madurai</button>
+              <button type="button" class="preset-chip" data-preset="bengaluru">Bengaluru</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 data-i18n="secWeather">2. Live Weather &amp; Fog Check</h2>
+            <button class="link-btn" id="btnRefreshWeather" title="Refresh weather">↻</button>
+          </div>
+          <div class="weather-box">
+            <div class="weather-main">
+              <span class="weather-icon" id="weatherIcon">🌤️</span>
+              <div>
+                <div class="weather-temp" id="weatherTemp">--°C</div>
+                <div class="weather-cond" id="weatherCond" data-i18n="weatherLoading">Checking live weather...</div>
+              </div>
+            </div>
+            <div class="weather-metrics">
+              <div><small>Visibility</small><strong id="weatherVis">--</strong></div>
+              <div><small>Wind</small><strong id="weatherWind">--</strong></div>
+              <div><small>Rain</small><strong id="weatherRain">--</strong></div>
+            </div>
+          </div>
+          <div class="predict-box" id="predictBox">
+            <div class="predict-status good" id="predictStatus">🟢 Next 6h Forecast: Checking...</div>
+            <div class="predict-grid" id="predictGrid"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 data-i18n="secReport">3. Warn Others (Tap Map)</h2>
+          </div>
+          <div class="hazard-grid" id="hazardPalette">
+            <button type="button" class="haz-btn" data-type="fog">🌫️ <span data-i18n="hazFog">Fog</span></button>
+            <button type="button" class="haz-btn" data-type="flood">🌊 <span data-i18n="hazFlood">Flood</span></button>
+            <button type="button" class="haz-btn" data-type="block">🚧 <span data-i18n="hazBlock">Block</span></button>
+            <button type="button" class="haz-btn" data-type="accident">⚠️ <span data-i18n="hazAccident">Accident</span></button>
+          </div>
+          <button type="button" class="btn btn-outline full-width" id="btnCancelHazard" hidden data-i18n="hazCancel">Cancel Tap Mode</button>
+          <p class="helper-text" data-i18n="reportTip">Tap an icon above, then tap the danger spot on the road.</p>
+        </section>
+
+        <!-- Family Emergency Contact & 1-Tap WhatsApp SOS -->
+        <section class="card sos-card">
+          <div class="card-head">
+            <h2>👨‍👩‍👧 Family SOS &amp; Safe Alert</h2>
+            <span class="mini-hint" id="batteryBadge">🔋 --%</span>
+          </div>
+          <div class="input-row" style="grid-template-columns:1fr 1fr;">
+            <input id="familyName" type="text" placeholder="Name (e.g. Mom)" />
+            <input id="familyPhone" type="text" placeholder="Phone (e.g. 9876543210)" />
+          </div>
+          <button type="button" class="btn btn-outline full-width" id="btnSaveFamily" style="margin-top:6px;">Save Family Contact</button>
+          <div class="sos-btn-row">
+            <button type="button" class="btn btn-sos-red" id="btnSendSos">🆘 WhatsApp SOS</button>
+            <button type="button" class="btn btn-sos-safe" id="btnSendSafe">✅ I'm Safe</button>
+          </div>
+        </section>
+
+        <!-- Real Camera / Photo Fog Visibility Checker -->
+        <section class="card">
+          <div class="card-head">
+            <h2>📷 Fog Camera Check</h2>
+            <span class="mini-hint">Canvas AI</span>
+          </div>
+          <p class="helper-text" style="margin-top:0;margin-bottom:8px;">Check a road photo or live camera to detect fog/low-visibility haze mathematically.</p>
+          <div class="sos-btn-row">
+            <button type="button" class="btn btn-chip" id="btnStartCam">📸 Camera</button>
+            <label class="btn btn-chip" style="cursor:pointer;">
+              🖼️ Upload Photo
+              <input type="file" id="photoUpload" accept="image/*" hidden />
+            </label>
+          </div>
+          <div class="cam-wrap" id="camWrap" hidden>
+            <video id="camVideo" autoplay playsinline muted></video>
+            <button type="button" class="btn btn-primary full-width" id="btnAnalyzeFrame" style="margin-top:6px;">Analyze Visibility Now</button>
+          </div>
+          <canvas id="hazeCanvas" hidden></canvas>
+          <div class="haze-result" id="hazeResult" hidden></div>
+        </section>
+      </aside>
+
+      <!-- Center Map Stage -->
+      <section class="map-stage">
+        <div class="map-toolbar">
+          <div class="route-pill-info">
+            <span class="pill-tag" id="mapModeTag">OPENSTREETMAP LIVE</span>
+            <strong id="activeRouteSummary">Auto-detecting location...</strong>
+          </div>
+          <div class="trip-controls">
+            <button type="button" class="btn btn-trip" id="btnStartTrip">▶ Start Trip</button>
+            <button type="button" class="btn btn-chip" id="btnPauseTrip" hidden>⏸ Pause</button>
+            <button type="button" class="btn btn-chip" id="btnStopTrip" hidden>⏹ Stop</button>
+          </div>
+        </div>
+
+        <div class="map-container">
+          <div id="realMap" aria-label="Interactive real-world map"></div>
+          <div id="fogVisualOverlay" class="fog-visual" hidden></div>
+          <div class="trip-progress-track" id="tripProgressTrack" hidden>
+            <div class="trip-progress-fill" id="tripProgressFill"></div>
+            <span class="trip-live-tag" id="tripLiveTag">Starting trip...</span>
+          </div>
+
+          <div id="offlineFallbackPanel" class="offline-fallback" hidden>
+            <div class="offline-header">
+              <div>
+                <strong data-i18n="offlineFallbackTitle">Offline Safe Mode Active</strong>
+                <p data-i18n="offlineFallbackSub">Internet unavailable — switched automatically to built-in safe corridor map.</p>
+              </div>
+              <button class="btn btn-primary" id="btnRetryOnline" data-i18n="retryOnline">Retry Live Map</button>
+            </div>
+            <svg id="offlineSvg" viewBox="0 0 900 440" role="img" aria-label="Offline fallback safe corridor map"></svg>
+          </div>
+
+          <div id="mapSpinner" class="map-spinner" hidden>
+            <div class="spinner"></div>
+            <span id="spinnerText">Calculating safest routes...</span>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi">
+            <span class="kpi-label" data-i18n="kpiDistance">Distance</span>
+            <strong id="kpiDistance">--</strong>
+            <small id="kpiDistanceSub">Actual road km</small>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" data-i18n="kpiEta">Time</span>
+            <strong id="kpiEta">--</strong>
+            <small id="kpiEtaSub">Live estimate</small>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" data-i18n="kpiVisibility">Visibility</span>
+            <strong id="kpiVisibility">--</strong>
+            <small id="kpiVisibilitySub">Live weather</small>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" data-i18n="kpiSafety">Safety</span>
+            <strong id="kpiSafety">--</strong>
+            <small id="kpiSafetySub">Out of 100</small>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label" data-i18n="kpiHazards">Hazards</span>
+            <strong id="kpiHazards">0</strong>
+            <small id="kpiPivotsSub">0 pivots made</small>
+          </div>
+        </div>
+
+        <!-- Full-Route 5-Checkpoint Weather Strip -->
+        <div class="route-weather-strip" id="routeWeatherStrip" hidden>
+          <div class="rw-head">
+            <strong>🌦️ Full-Route Weather Check (5 Checkpoints)</strong>
+            <span class="rw-summary" id="rwSummary">Checking weather along your route...</span>
+          </div>
+          <div class="rw-grid" id="rwGrid"></div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar -->
+      <aside class="panel panel-right">
+        <section class="card">
+          <div class="card-head">
+            <h2 data-i18n="secRoutes">Best Routes</h2>
+            <span class="mini-hint" data-i18n="secRoutesHint">Tap to pick</span>
+          </div>
+          <div class="route-cards" id="routeCards">
+            <p class="empty-msg">Routes will appear here.</p>
+          </div>
+        </section>
+
+        <!-- Instant Problem Solver inside Right Panel -->
+        <section class="card solver-card" id="whatCanIDo">
+          <div class="card-head">
+            <h2>🆘 What Can I Do?</h2>
+            <span class="mini-hint">Any Problem</span>
+          </div>
+          <div class="input-row">
+            <input id="problemInput" type="text" autocomplete="off" placeholder="Type or speak ANY problem... (e.g. fog, flood, puncture)" />
+            <button class="icon-btn mic-btn" id="btnMicProblem" type="button" title="Speak your problem">🎤</button>
+          </div>
+          <div class="solver-chips" id="solverChips">
+            <button type="button" class="solver-chip" data-prob="heavy fog low visibility">🌫️ Fog</button>
+            <button type="button" class="solver-chip" data-prob="flood water on road">🌊 Flood</button>
+            <button type="button" class="solver-chip" data-prob="accident injury">🚑 Accident</button>
+            <button type="button" class="solver-chip" data-prob="petrol empty">⛽ No Fuel</button>
+            <button type="button" class="solver-chip" data-prob="bike puncture breakdown">🔧 Breakdown</button>
+            <button type="button" class="solver-chip" data-prob="lost no internet">📵 Lost</button>
+            <button type="button" class="solver-chip" data-prob="feeling unsafe police">🚓 Unsafe</button>
+          </div>
+          <button type="button" class="btn btn-primary full-width" id="btnSolveProblem" style="margin-top:8px;">Get Instant Solution</button>
+          <div class="solver-result" id="solverResult" hidden></div>
+        </section>
+
+        <section class="card directions-card">
+          <div class="card-head">
+            <h2 data-i18n="secDirections">Step-by-Step Guide</h2>
+            <span class="mini-hint" id="stepsCount">0 steps</span>
+          </div>
+          <ol class="steps-list" id="stepsList">
+            <li class="empty-msg">Directions will appear after finding a route.</li>
+          </ol>
+        </section>
+
+        <section class="card log-card">
+          <div class="card-head">
+            <h2 data-i18n="secLog">Alerts &amp; Changes</h2>
+            <div class="head-actions">
+              <button class="link-btn" id="btnClearHazards" data-i18n="clearAll">Clear</button>
+              <button class="link-btn" id="btnExportLog" data-i18n="exportLog">Save</button>
+            </div>
+          </div>
+          <div class="active-hazards" id="activeHazardsList"></div>
+          <ul class="log-list" id="logList"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <!-- Bottom Easy Description & Real-World Problem Guide -->
+    <section class="guide-section">
+      <div class="guide-container">
+        <div class="guide-header">
+          <h2 data-i18n="guideHowTitle">How Anyone Can Use This Website (3 Easy Steps)</h2>
+          <button type="button" class="btn btn-chip" id="btnReadGuide2">🔊 <span data-i18n="easySpeak">Read Page</span></button>
+        </div>
+
+        <div class="guide-steps">
+          <div class="guide-card step-card">
+            <div class="guide-big-icon">📍</div>
+            <h3 data-i18n="guideStep1Title">1. Find Your Spot</h3>
+            <p data-i18n="guideStep1Desc">Allow GPS automatically. If a laptop shows an approximate area, drag the BLUE pin to your exact street.</p>
+          </div>
+          <div class="guide-card step-card">
+            <div class="guide-big-icon">🏥🎤</div>
+            <h3 data-i18n="guideStep2Title">2. Tap Icon or Speak</h3>
+            <p data-i18n="guideStep2Desc">No need to read or type! Tap Hospital, Bus, Petrol, Police — or press the 🎤 Mic button and speak.</p>
+          </div>
+          <div class="guide-card step-card">
+            <div class="guide-big-icon">🟢🔊</div>
+            <h3 data-i18n="guideStep3Title">3. Follow Green Path &amp; Voice</h3>
+            <p data-i18n="guideStep3Desc">GREEN line = Safe. YELLOW = Slow down. RED = Danger. Turn ON 🔊 Voice to hear instructions aloud.</p>
+          </div>
+        </div>
+
+        <div class="guide-header" style="margin-top:18px;">
+          <h2 data-i18n="guideProbTitle">What Problems Can Happen &amp; What Should You Do?</h2>
+          <div class="sos-inline">
+            <a href="tel:108" class="sos-pill">🚑 108</a>
+            <a href="tel:112" class="sos-pill sos-red">🆘 112</a>
+          </div>
+        </div>
+
+        <div class="guide-problems">
+          <div class="guide-card prob-card">
+            <h3 data-i18n="prob1Title">🌫️ Heavy Fog / Low Visibility</h3>
+            <p data-i18n="prob1Do">Slow down immediately, switch ON hazard lights, keep safe distance, avoid overtaking, and follow the GREEN safe route &amp; voice alerts.</p>
+          </div>
+          <div class="guide-card prob-card">
+            <h3 data-i18n="prob2Title">🌊 Flood / Waterlogging</h3>
+            <p data-i18n="prob2Do">Never ride or drive through deep standing water. Avoid bridges/subways. Tap this hazard on the map and take the alternate road.</p>
+          </div>
+          <div class="guide-card prob-card">
+            <h3 data-i18n="prob3Title">🚧 Road Block / Accident</h3>
+            <p data-i18n="prob3Do">Follow the alternate dashed road shown automatically. If anyone is hurt, tap Call 108 / 112 immediately and share your location.</p>
+          </div>
+          <div class="guide-card prob-card">
+            <h3 data-i18n="prob4Title">📍 Wrong GPS / No Internet</h3>
+            <p data-i18n="prob4Do">Windows laptops use Wi-Fi IP (can be 1–5 km off). Just tap 'Pin Exact Spot' or drag the Blue Pin! If internet stops, Offline Map turns ON automatically.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer-bar">
+      <span>PathShift RealWorld · Free OpenStreetMap · OSRM · Open-Meteo · Overpass · Offline Dijkstra</span>
+      <span>Shortcuts: <kbd>F</kbd> Test Fog · <kbd>Esc</kbd> Cancel Tap Mode · Emergency: 108 / 112</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="i18n.js?v=6"></script>
+  <script src="data.js?v=6"></script>
+  <script src="routing.js?v=6"></script>
+  <script src="app.js?v=6"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "PathShift — Adaptive Real-World Navigation",
+  "short_name": "PathShift",
+  "description": "Real-world hazard-aware route finder with live weather, fog alerts, Tamil/English UI, voice guidance, and offline fallback.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#070c16",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

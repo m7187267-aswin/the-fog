@@ -1,0 +1,11 @@
+# render.yaml - Render Static Site Blueprint for PathShift RealWorld
+services:
+  - type: web
+    name: pathshift-the-fog
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache

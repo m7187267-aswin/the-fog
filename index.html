@@ -9,12 +9,12 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
   <script>
     if ("caches" in window) {
       caches.keys().then(function(keys) {
         keys.forEach(function(k) {
-          if (k !== "pathshift-realworld-v6") caches.delete(k);
+          if (k !== "pathshift-realworld-v7") caches.delete(k);
         });
       });
     }
@@ -46,6 +46,8 @@
           <option value="ml">മലയാളം</option>
         </select>
         <button class="btn btn-chip" id="btnEasyBig" title="Toggle Big Font / High-Contrast Mode for seniors &amp; low vision">A+</button>
+        <button class="btn btn-chip" id="btnMapTheme" title="Switch Day / Night map tiles">🌙</button>
+        <button class="btn btn-chip" id="btnInstallApp" hidden title="Install PathShift as an app">📲 Install</button>
         <button class="btn btn-chip is-on" id="btnVoice" title="Toggle voice guidance">
           <span aria-hidden="true">🔊</span>
           <span id="btnVoiceLabel" data-i18n="voiceOn">Voice ON</span>
@@ -471,9 +473,9 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="i18n.js?v=6"></script>
-  <script src="data.js?v=6"></script>
-  <script src="routing.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="i18n.js?v=7"></script>
+  <script src="data.js?v=7"></script>
+  <script src="routing.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

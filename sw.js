@@ -4,7 +4,7 @@
  * Falls back to cache only when the user is offline.
  */
 
-const CACHE_NAME = "pathshift-realworld-v6";
+const CACHE_NAME = "pathshift-realworld-v7";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

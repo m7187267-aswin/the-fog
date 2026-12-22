@@ -571,6 +571,12 @@ input[type="text"]:focus { border-color: var(--accent); }
   border: 1px solid rgba(239, 68, 68, 0.45); color: #fecaca;
 }
 .hazard-chip button { background: none; border: none; color: #fca5a5; cursor: pointer; font-size: 11px; }
+.haz-pop-btns { display: flex; gap: 6px; margin-top: 6px; }
+.haz-pop-btn {
+  padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(56,189,248,0.45);
+  background: rgba(14,165,233,0.22); color: #e0f2fe; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.haz-pop-btn.clear { background: rgba(22,163,74,0.28); border-color: rgba(74,222,128,0.55); color: #dcfce7; }
 
 .log-card { display: flex; flex-direction: column; max-height: 220px; }
 .log-list { list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

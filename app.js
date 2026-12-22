@@ -72,6 +72,9 @@
     isOfflineMode: false,
     offlineFog: false,
     map: null,
+    tileLayer: null,
+    darkMap: false,
+    installPrompt: null,
     routeLayerGroup: null,
     markerLayerGroup: null,
     hazardLayerGroup: null,
@@ -87,7 +90,7 @@
   const $ = (id) => document.getElementById(id);
   const els = {
     netDot: $("netDot"), netText: $("netText"),
-    langSelect: $("langSelect"), btnEasyBig: $("btnEasyBig"), btnVoice: $("btnVoice"), btnVoiceLabel: $("btnVoiceLabel"),
+    langSelect: $("langSelect"), btnEasyBig: $("btnEasyBig"), btnMapTheme: $("btnMapTheme"), btnInstallApp: $("btnInstallApp"), btnVoice: $("btnVoice"), btnVoiceLabel: $("btnVoiceLabel"),
     btnShare: $("btnShare"), btnSimFog: $("btnSimFog"), btnSimFogLabel: $("btnSimFogLabel"),
     safetyBanner: $("safetyBanner"), safetyBannerText: $("safetyBannerText"),
     btnReadGuide: $("btnReadGuide"), btnReadGuide2: $("btnReadGuide2"),
@@ -206,10 +209,25 @@
     return hits;
   }
 
+  const HAZARD_TTL_MS = 2 * 60 * 60 * 1000; // Auto-expire old hazards after 2 hours
+
+  function pruneExpiredHazards() {
+    const now = Date.now();
+    const before = state.hazards.length;
+    state.hazards = state.hazards.filter((h) => !h.expiresAt || h.expiresAt > now);
+    if (state.hazards.length !== before) {
+      saveJson(HAZARDS_KEY, state.hazards);
+      if (liveChannel) liveChannel.postMessage({ type: "hazards_sync", hazards: state.hazards });
+    }
+  }
+
   function fetchWithTimeout(url, options = {}, ms = 6000) {
-    const ctrl = new AbortController();
-    const id = setTimeout(() => ctrl.abort(), ms);
-    return fetch(url, { ...options, signal: ctrl.signal }).finally(() => clearTimeout(id));
+    const attempt = () => {
+      const ctrl = new AbortController();
+      const id = setTimeout(() => ctrl.abort(), ms);
+      return fetch(url, { ...options, signal: ctrl.signal }).finally(() => clearTimeout(id));
+    };
+    return attempt().catch(() => attempt());
   }
 
   function applyI18n() {
@@ -347,7 +365,7 @@
 
       if (!state.map) {
         state.map = L.map("realMap", { zoomControl: true }).setView([state.from.lat, state.from.lon], 12);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        state.tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 19,
           attribution: "&copy; OpenStreetMap contributors"
         }).addTo(state.map);
@@ -827,9 +845,22 @@
 
     state.hazards.forEach((h) => {
       const m = HAZARD_META[h.type] || HAZARD_META.block;
-      L.circle([h.lat, h.lon], {
+      const minsLeft = h.expiresAt ? Math.max(1, Math.round((h.expiresAt - Date.now()) / 60000)) : 120;
+      const votes = h.verified || 1;
+      const circle = L.circle([h.lat, h.lon], {
         radius: h.radius, color: m.color, fillColor: m.color, fillOpacity: 0.28, weight: 2
-      }).bindPopup(`<strong>${m.emoji} ${m.label}</strong><br/><small>${escapeHtml(h.note || "")}</small>`).addTo(state.hazardLayerGroup);
+      }).addTo(state.hazardLayerGroup);
+      const popHtml = `
+        <div style="min-width:170px;">
+          <strong>${m.emoji} ${m.label}</strong><br/>
+          <small>${escapeHtml(h.note || "")}</small><br/>
+          <small style="color:#94a3b8;">Verified: <b>${votes}</b> · Expires in ~${minsLeft}m</small>
+          <div class="haz-pop-btns">
+            <button type="button" class="haz-pop-btn" data-hz-act="verify" data-hz-id="${h.id}">👍 Still There</button>
+            <button type="button" class="haz-pop-btn clear" data-hz-act="clear" data-hz-id="${h.id}">✅ Cleared</button>
+          </div>
+        </div>`;
+      circle.bindPopup(popHtml);
     });
 
     // Draggable BLUE Start Pin
@@ -1003,6 +1034,7 @@
     const m = HAZARD_META[type];
     state.hazards.push({
       id: "h_" + Date.now(), type, lat, lon: lng, radius: m.radius,
+      verified: 1, expiresAt: Date.now() + HAZARD_TTL_MS,
       note: `Reported at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     });
     saveJson(HAZARDS_KEY, state.hazards);
@@ -1081,6 +1113,64 @@
       state.lang = els.langSelect.value;
       applyI18n();
       renderActiveHazards();
+    });
+
+    // Night / Day map tile toggle
+    els.btnMapTheme.addEventListener("click", () => {
+      if (!state.map || !state.tileLayer) return;
+      state.darkMap = !state.darkMap;
+      state.map.removeLayer(state.tileLayer);
+      const tileUrl = state.darkMap
+        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+      const attr = state.darkMap
+        ? "&copy; OpenStreetMap &copy; CARTO"
+        : "&copy; OpenStreetMap contributors";
+      state.tileLayer = L.tileLayer(tileUrl, { maxZoom: 19, attribution: attr }).addTo(state.map);
+      els.btnMapTheme.textContent = state.darkMap ? "☀️" : "🌙";
+      els.btnMapTheme.classList.toggle("is-on", state.darkMap);
+      showToast(state.darkMap ? "Night Map ON (eye-friendly dark tiles)" : "Day Map ON (OpenStreetMap)");
+    });
+
+    // PWA Install prompt handler
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      state.installPrompt = e;
+      els.btnInstallApp.hidden = false;
+    });
+    els.btnInstallApp.addEventListener("click", async () => {
+      if (!state.installPrompt) return;
+      state.installPrompt.prompt();
+      await state.installPrompt.userChoice;
+      state.installPrompt = null;
+      els.btnInstallApp.hidden = true;
+    });
+
+    // Hazard popup Verify / Cleared clicks (delegated)
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-hz-act]");
+      if (!btn) return;
+      const id = btn.dataset.hzId;
+      const act = btn.dataset.hzAct;
+      const item = state.hazards.find((h) => h.id === id);
+      if (!item) return;
+      if (act === "verify") {
+        item.verified = (item.verified || 1) + 1;
+        item.expiresAt = Date.now() + HAZARD_TTL_MS;
+        addLog("VERIFIED", `Confirmed hazard still present (${item.verified} confirmations).`, "warn");
+        showToast(`Verified! Extended alert for 2 more hours.`);
+      } else if (act === "clear") {
+        state.hazards = state.hazards.filter((h) => h.id !== id);
+        addLog("CLEARED", "Hazard marked cleared by user.", "safe");
+        showToast("Hazard cleared — re-checking safest route!");
+      }
+      saveJson(HAZARDS_KEY, state.hazards);
+      if (liveChannel) liveChannel.postMessage({ type: "hazards_sync", hazards: state.hazards });
+      if (state.map) state.map.closePopup();
+      renderActiveHazards();
+      updateSafetyBanner();
+      if (state.to) findSafeRoutes(true);
+      else renderMapLayers();
     });
 
     els.btnEasyBig.addEventListener("click", () => {
@@ -1779,6 +1869,19 @@
     for (let p = 0; p < n; p++) varSum += (lums[p] - avgLum) ** 2;
     const contrast = Math.sqrt(varSum / n); // RMS contrast (drops sharply in fog!)
 
+    // Night / Low-Light detection (prevents false fog warnings on dark night photos!)
+    if (avgLum < 58) {
+      els.hazeResult.hidden = false;
+      els.hazeResult.className = "haze-result lvl-warn";
+      els.hazeResult.innerHTML = `
+        <strong>🌙 Low-Light / Night Photo Detected</strong><br/>
+        Brightness: <b>${Math.round(avgLum)}/255</b> — Camera haze estimation is only reliable in daylight. Check the live <b>6-Hour Weather Predictor</b> instead for night fog!
+      `;
+      addLog("CAMERA", "Skipped haze score — photo too dark (night/low light).", "warn");
+      speak("Low light night photo detected. Please check the live weather predictor for night fog alerts.");
+      return;
+    }
+
     // Haze Index: high brightness + low saturation + low contrast = dense fog/haze
     const hazeScore = Math.max(0, Math.min(100, Math.round(
       (1 - Math.min(1, contrast / 68)) * 55 +
@@ -1819,8 +1922,9 @@
 
   function startAutoMonitoring() {
     clearInterval(state.autoTimer);
-    // Automatically refresh live weather & visibility every 2 minutes!
+    // Automatically refresh live weather & expire old hazards every 2 minutes!
     state.autoTimer = setInterval(() => {
+      pruneExpiredHazards();
       if (!state.isOfflineMode && navigator.onLine && state.from) {
         fetchLiveWeather(state.from.lat, state.from.lon);
       }
@@ -1834,6 +1938,7 @@
   }
 
   function init() {
+    pruneExpiredHazards();
     els.fromInput.value = state.from.name;
     applyI18n();
     bindEvents();

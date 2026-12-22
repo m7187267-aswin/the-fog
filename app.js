@@ -16,6 +16,7 @@
   const HAZARDS_KEY = "pathshift_realworld_hazards_v3";
   const LOGS_KEY = "pathshift_realworld_logs_v3";
   const FAMILY_KEY = "pathshift_family_contact_v1";
+  const HOME_SPOT_KEY = "pathshift_saved_start_v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const LANG_LOCALES = { en: "en-IN", ta: "ta-IN", hi: "hi-IN", te: "te-IN", ml: "ml-IN" };
   const liveChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("pathshift_hazards_live") : null;
@@ -275,11 +276,49 @@
       const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`;
       const resp = await fetchWithTimeout(url, { headers: { "Accept-Language": state.lang === "ta" ? "ta,en" : "en" } }, 4500);
       const data = await resp.json();
+      if (data && data.address) {
+        const a = data.address;
+        const local = a.suburb || a.neighbourhood || a.village || a.town || a.road || "";
+        const city = a.city || a.state_district || a.county || a.state || "";
+        const clean = [local, city].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(", ");
+        if (clean) return clean;
+      }
       if (data && data.display_name) {
         return data.display_name.split(",").slice(0, 2).join(", ");
       }
     } catch (_) {}
     return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  }
+
+  async function lookupIpLocation() {
+    const providers = [
+      async () => {
+        const d = await (await fetchWithTimeout("https://ipwho.is/", {}, 3500)).json();
+        if (d && d.success && typeof d.latitude === "number") return { lat: d.latitude, lon: d.longitude, city: d.city || "" };
+        return null;
+      },
+      async () => {
+        const d = await (await fetchWithTimeout("https://ipapi.co/json/", {}, 3500)).json();
+        if (d && typeof d.latitude === "number") return { lat: d.latitude, lon: d.longitude, city: d.city || "" };
+        return null;
+      },
+      async () => {
+        const d = await (await fetchWithTimeout("https://freeipapi.com/api/json", {}, 3500)).json();
+        if (d && typeof d.latitude === "number") return { lat: d.latitude, lon: d.longitude, city: d.cityName || "" };
+        return null;
+      }
+    ];
+    for (const fn of providers) {
+      try {
+        const res = await fn();
+        if (res) return res;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function saveHomeSpot(loc) {
+    saveJson(HOME_SPOT_KEY, { name: loc.name, lat: loc.lat, lon: loc.lon });
   }
 
   function setGpsBadge(text, note, tone = "") {
@@ -290,6 +329,20 @@
 
   async function autoDetectLocation(userInitiated = false) {
     if (state.isOfflineMode) return;
+    // On auto-load, prefer user's last manually pinned exact spot (fixes wrong laptop Wi-Fi GPS forever!)
+    if (!userInitiated) {
+      const saved = loadJson(HOME_SPOT_KEY, null);
+      if (saved && typeof saved.lat === "number" && typeof saved.lon === "number") {
+        state.from = { ...saved };
+        els.fromInput.value = saved.name;
+        setGpsBadge("Saved Spot", "Using your exact saved location. Tap 📍 GPS to re-detect.", "good");
+        if (state.map) state.map.setView([saved.lat, saved.lon], 14);
+        renderMapLayers();
+        fetchLiveWeather(saved.lat, saved.lon);
+        updateSafetyBanner();
+        return;
+      }
+    }
     if (userInitiated) showSpinner(true, "Finding your exact GPS location...");
     setGpsBadge("Locating...", "Checking device GPS...");
 
@@ -328,17 +381,14 @@
           if (userInitiated) showToast("Location updated! Drag blue pin if needed.");
         },
         async () => {
-          // Stage 2: Approximate IP Location Fallback (if GPS denied/blocked)
-          try {
-            const resp = await fetchWithTimeout("https://ipapi.co/json/", {}, 3500);
-            const ip = await resp.json();
-            if (ip && typeof ip.latitude === "number" && typeof ip.longitude === "number") {
-              await applyStart(ip.latitude, ip.longitude, "Wi-Fi IP", "Approximate area from internet. Drag the BLUE pin to your exact street!", "warn");
-              return;
-            }
-          } catch (_) {}
+          // Stage 2: Multi-provider IP Location Fallback (ipwho.is -> ipapi.co -> freeipapi.com)
+          const ip = await lookupIpLocation();
+          if (ip) {
+            await applyStart(ip.lat, ip.lon, "Wi-Fi Approx", `ISP approximate area${ip.city ? " (" + ip.city + ")" : ""}. Drag the BLUE pin once to save your exact street!`, "warn");
+            return;
+          }
           // Stage 3: Safe default fallback
-          setGpsBadge("Manual Pin", "GPS blocked. Tap 'Pin Exact Spot' or search your area above.", "warn");
+          setGpsBadge("Manual Pin", "GPS blocked. Tap 'Pin Exact Spot' or search your town above.", "warn");
           els.fromInput.value = state.from.name;
           renderMapLayers();
           fetchLiveWeather(state.from.lat, state.from.lon);
@@ -549,7 +599,8 @@
               inputEl.value = state[targetKey].name;
               listEl.hidden = true;
               if (targetKey === "from") {
-                setGpsBadge("Manual", "Location set from search. Drag blue pin to adjust.", "good");
+                saveHomeSpot(state.from);
+                setGpsBadge("Saved Spot", "Location saved from search. Drag blue pin anytime to fine-tune.", "good");
                 fetchLiveWeather(state.from.lat, state.from.lon);
               }
               if (state.from && state.to) findSafeRoutes();
@@ -877,11 +928,12 @@
       const { lat, lng } = ev.target.getLatLng();
       const name = await reverseGeocode(lat, lng);
       state.from = { name, lat, lon: lng };
+      saveHomeSpot(state.from);
       els.fromInput.value = name;
-      setGpsBadge("Pinned", "Exact start pin adjusted manually.", "good");
+      setGpsBadge("Saved Spot", "Exact start spot saved! It will be remembered next time.", "good");
       fetchLiveWeather(lat, lng);
       if (state.to) findSafeRoutes(true);
-      showToast(`Start moved to: ${name}`);
+      showToast(`Saved exact start: ${name}`);
     });
 
     // Draggable GREEN Destination Pin
@@ -1020,12 +1072,13 @@
       els.realMap.classList.remove("cursor-hazard");
       const name = await reverseGeocode(lat, lng);
       state.from = { name, lat, lon: lng };
+      saveHomeSpot(state.from);
       els.fromInput.value = name;
-      setGpsBadge("Pinned", "Exact start spot pinned manually!", "good");
+      setGpsBadge("Saved Spot", "Exact start spot saved! It will be remembered next time.", "good");
       fetchLiveWeather(lat, lng);
       renderMapLayers();
       if (state.to) findSafeRoutes();
-      showToast(`Your start spot set: ${name}`);
+      showToast(`Saved exact start: ${name}`);
       return;
     }
 

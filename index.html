@@ -9,12 +9,12 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
   <script>
     if ("caches" in window) {
       caches.keys().then(function(keys) {
         keys.forEach(function(k) {
-          if (k !== "pathshift-realworld-v7") caches.delete(k);
+          if (k !== "pathshift-realworld-v8") caches.delete(k);
         });
       });
     }
@@ -232,45 +232,6 @@
           <button type="button" class="btn btn-outline full-width" id="btnCancelHazard" hidden data-i18n="hazCancel">Cancel Tap Mode</button>
           <p class="helper-text" data-i18n="reportTip">Tap an icon above, then tap the danger spot on the road.</p>
         </section>
-
-        <!-- Family Emergency Contact & 1-Tap WhatsApp SOS -->
-        <section class="card sos-card">
-          <div class="card-head">
-            <h2>👨‍👩‍👧 Family SOS &amp; Safe Alert</h2>
-            <span class="mini-hint" id="batteryBadge">🔋 --%</span>
-          </div>
-          <div class="input-row" style="grid-template-columns:1fr 1fr;">
-            <input id="familyName" type="text" placeholder="Name (e.g. Mom)" />
-            <input id="familyPhone" type="text" placeholder="Phone (e.g. 9876543210)" />
-          </div>
-          <button type="button" class="btn btn-outline full-width" id="btnSaveFamily" style="margin-top:6px;">Save Family Contact</button>
-          <div class="sos-btn-row">
-            <button type="button" class="btn btn-sos-red" id="btnSendSos">🆘 WhatsApp SOS</button>
-            <button type="button" class="btn btn-sos-safe" id="btnSendSafe">✅ I'm Safe</button>
-          </div>
-        </section>
-
-        <!-- Real Camera / Photo Fog Visibility Checker -->
-        <section class="card">
-          <div class="card-head">
-            <h2>📷 Fog Camera Check</h2>
-            <span class="mini-hint">Canvas AI</span>
-          </div>
-          <p class="helper-text" style="margin-top:0;margin-bottom:8px;">Check a road photo or live camera to detect fog/low-visibility haze mathematically.</p>
-          <div class="sos-btn-row">
-            <button type="button" class="btn btn-chip" id="btnStartCam">📸 Camera</button>
-            <label class="btn btn-chip" style="cursor:pointer;">
-              🖼️ Upload Photo
-              <input type="file" id="photoUpload" accept="image/*" hidden />
-            </label>
-          </div>
-          <div class="cam-wrap" id="camWrap" hidden>
-            <video id="camVideo" autoplay playsinline muted></video>
-            <button type="button" class="btn btn-primary full-width" id="btnAnalyzeFrame" style="margin-top:6px;">Analyze Visibility Now</button>
-          </div>
-          <canvas id="hazeCanvas" hidden></canvas>
-          <div class="haze-result" id="hazeResult" hidden></div>
-        </section>
       </aside>
 
       <!-- Center Map Stage -->
@@ -347,6 +308,46 @@
             <span class="rw-summary" id="rwSummary">Checking weather along your route...</span>
           </div>
           <div class="rw-grid" id="rwGrid"></div>
+        </div>
+
+        <!-- Balanced Center Extras Row (eliminates empty space below map!) -->
+        <div class="center-tools-grid">
+          <section class="card sos-card">
+            <div class="card-head">
+              <h2>👨‍👩‍👧 Family SOS &amp; Safe Alert</h2>
+              <span class="mini-hint" id="batteryBadge">🔋 --%</span>
+            </div>
+            <div class="input-row" style="grid-template-columns:1fr 1fr;">
+              <input id="familyName" type="text" placeholder="Name (e.g. Mom)" />
+              <input id="familyPhone" type="text" placeholder="Phone (e.g. 9876543210)" />
+            </div>
+            <button type="button" class="btn btn-outline full-width" id="btnSaveFamily" style="margin-top:6px;">Save Family Contact</button>
+            <div class="sos-btn-row">
+              <button type="button" class="btn btn-sos-red" id="btnSendSos">🆘 WhatsApp SOS</button>
+              <button type="button" class="btn btn-sos-safe" id="btnSendSafe">✅ I'm Safe</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>📷 Fog Camera Check</h2>
+              <span class="mini-hint">Canvas AI</span>
+            </div>
+            <p class="helper-text" style="margin-top:0;margin-bottom:8px;">Analyze a daytime road photo or live camera for fog haze &amp; visibility.</p>
+            <div class="sos-btn-row">
+              <button type="button" class="btn btn-chip" id="btnStartCam">📸 Camera</button>
+              <label class="btn btn-chip" style="cursor:pointer;">
+                🖼️ Upload Photo
+                <input type="file" id="photoUpload" accept="image/*" hidden />
+              </label>
+            </div>
+            <div class="cam-wrap" id="camWrap" hidden>
+              <video id="camVideo" autoplay playsinline muted></video>
+              <button type="button" class="btn btn-primary full-width" id="btnAnalyzeFrame" style="margin-top:6px;">Analyze Visibility Now</button>
+            </div>
+            <canvas id="hazeCanvas" hidden></canvas>
+            <div class="haze-result" id="hazeResult" hidden></div>
+          </section>
         </div>
       </section>
 
@@ -473,9 +474,9 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="i18n.js?v=7"></script>
-  <script src="data.js?v=7"></script>
-  <script src="routing.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="i18n.js?v=8"></script>
+  <script src="data.js?v=8"></script>
+  <script src="routing.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

@@ -126,7 +126,7 @@
     routeWeatherStrip: $("routeWeatherStrip"), rwSummary: $("rwSummary"), rwGrid: $("rwGrid"),
     batteryBadge: $("batteryBadge"), familyName: $("familyName"), familyPhone: $("familyPhone"),
     btnSaveFamily: $("btnSaveFamily"), btnSendSos: $("btnSendSos"), btnSendSafe: $("btnSendSafe"),
-    btnStartCam: $("btnStartCam"), photoUpload: $("photoUpload"), camWrap: $("camWrap"),
+    btnStartCam: $("btnStartCam"), photoUpload: $("photoUpload"), camWrap: $("camWrap"), camCheckMode: $("camCheckMode"),
     camVideo: $("camVideo"), btnAnalyzeFrame: $("btnAnalyzeFrame"), hazeCanvas: $("hazeCanvas"), hazeResult: $("hazeResult"),
     toast: $("toast")
   };
@@ -577,30 +577,51 @@
     return results || [];
   }
 
+  function formatPlaceLabel(item) {
+    const parts = (item.display_name || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const title = item.name || parts[0] || "Location";
+    const desc = parts.slice(1, 5).join(", ") || parts.join(", ");
+    const rawType = (item.type || item.class || "place").replace(/_/g, " ");
+    return { title, desc, rawType };
+  }
+
   function setupAutocomplete(inputEl, listEl, targetKey) {
     inputEl.addEventListener("input", () => {
       const q = inputEl.value.trim();
       clearTimeout(searchTimers[targetKey]);
-      if (q.length < 3 || state.isOfflineMode) { listEl.hidden = true; return; }
+      if (q.length < 2 || state.isOfflineMode) { listEl.hidden = true; return; }
+      listEl.innerHTML = `<li style="color:#94a3b8;font-size:11px;">Searching "${escapeHtml(q)}"...</li>`;
+      listEl.hidden = false;
       searchTimers[targetKey] = setTimeout(async () => {
         try {
           const results = await searchPlaces(q);
           listEl.innerHTML = "";
-          if (!results.length) { listEl.hidden = true; return; }
+          if (!results.length) {
+            listEl.innerHTML = `<li style="color:#fca5a5;font-size:11px;">No place found. Try adding district/city name.</li>`;
+            return;
+          }
           results.forEach((item) => {
+            const { title, desc, rawType } = formatPlaceLabel(item);
             const li = document.createElement("li");
-            li.textContent = item.display_name;
+            li.innerHTML = `
+              <div class="sug-top">
+                <span class="sug-name">📍 ${escapeHtml(title)}</span>
+                <span class="sug-type">${escapeHtml(rawType)}</span>
+              </div>
+              <span class="sug-desc">${escapeHtml(desc)}</span>`;
             li.addEventListener("click", () => {
+              const label = desc ? `${title}, ${desc.split(",")[0]}` : title;
               state[targetKey] = {
-                name: item.display_name.split(",").slice(0, 2).join(", "),
+                name: label,
                 lat: parseFloat(item.lat),
                 lon: parseFloat(item.lon)
               };
-              inputEl.value = state[targetKey].name;
+              inputEl.value = label;
               listEl.hidden = true;
               if (targetKey === "from") {
                 saveHomeSpot(state.from);
-                setGpsBadge("Saved Spot", "Location saved from search. Drag blue pin anytime to fine-tune.", "good");
+                setGpsBadge("Saved Spot", `Start set: ${label}`, "good");
+                if (state.map) state.map.setView([state.from.lat, state.from.lon], 13);
                 fetchLiveWeather(state.from.lat, state.from.lon);
               }
               if (state.from && state.to) findSafeRoutes();
@@ -610,7 +631,7 @@
           });
           listEl.hidden = false;
         } catch (_) { listEl.hidden = true; }
-      }, 360);
+      }, 260);
     });
     document.addEventListener("click", (e) => {
       if (!inputEl.contains(e.target) && !listEl.contains(e.target)) listEl.hidden = true;
@@ -1901,76 +1922,143 @@
   }
 
   function analyzeCanvasHaze(ctx, w, h) {
+    const mode = els.camCheckMode ? els.camCheckMode.value : "all";
     const data = ctx.getImageData(0, 0, w, h).data;
     const n = w * h;
     let sumLum = 0, sumSat = 0;
+    let firePixels = 0, smokePixels = 0;
+    let lowerWaterPixels = 0, lowerTotal = 0;
+    const lowerStartY = Math.floor(h * 0.52);
     const lums = new Float32Array(n);
+    let lowerLumSum = 0, lowerVarSum = 0;
 
-    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const max = Math.max(r, g, b), min = Math.min(r, g, b);
-      const sat = max === 0 ? 0 : (max - min) / max;
-      lums[p] = lum;
-      sumLum += lum;
-      sumSat += sat;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        const i = p * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        const sat = max === 0 ? 0 : (max - min) / max;
+        lums[p] = lum;
+        sumLum += lum;
+        sumSat += sat;
+
+        // Fire / Flame heuristic: bright warm orange-red pixels
+        if (r > 195 && g > 75 && g < 210 && b < 110 && (r - b) > 95) firePixels++;
+        // Thick grey-white smoke heuristic
+        if (lum > 145 && sat < 0.14 && y < h * 0.65) smokePixels++;
+
+        // Lower road surface flood / standing-water heuristic
+        if (y >= lowerStartY) {
+          lowerTotal++;
+          lowerLumSum += lum;
+          const murkyBrown = r > 70 && r < 170 && g > 65 && g < 160 && b > 50 && b < 145 && Math.abs(r - g) < 28 && r > b;
+          const muddyBlue = b >= r && sat > 0.08 && sat < 0.45 && lum > 70 && lum < 190;
+          if (murkyBrown || muddyBlue) lowerWaterPixels++;
+        }
+      }
     }
 
     const avgLum = sumLum / n;
     const avgSat = sumSat / n;
     let varSum = 0;
     for (let p = 0; p < n; p++) varSum += (lums[p] - avgLum) ** 2;
-    const contrast = Math.sqrt(varSum / n); // RMS contrast (drops sharply in fog!)
+    const contrast = Math.sqrt(varSum / n);
 
-    // Night / Low-Light detection (prevents false fog warnings on dark night photos!)
-    if (avgLum < 58) {
-      els.hazeResult.hidden = false;
-      els.hazeResult.className = "haze-result lvl-warn";
-      els.hazeResult.innerHTML = `
-        <strong>🌙 Low-Light / Night Photo Detected</strong><br/>
-        Brightness: <b>${Math.round(avgLum)}/255</b> — Camera haze estimation is only reliable in daylight. Check the live <b>6-Hour Weather Predictor</b> instead for night fog!
-      `;
-      addLog("CAMERA", "Skipped haze score — photo too dark (night/low light).", "warn");
-      speak("Low light night photo detected. Please check the live weather predictor for night fog alerts.");
-      return;
-    }
+    const lowerAvg = lowerTotal ? lowerLumSum / lowerTotal : avgLum;
+    for (let p = lowerStartY * w; p < n; p++) lowerVarSum += (lums[p] - lowerAvg) ** 2;
+    const lowerStd = lowerTotal ? Math.sqrt(lowerVarSum / lowerTotal) : contrast;
 
-    // Haze Index: high brightness + low saturation + low contrast = dense fog/haze
-    const hazeScore = Math.max(0, Math.min(100, Math.round(
+    // 1. Night / Darkness Score (0-100)
+    const nightScore = Math.max(0, Math.min(100, Math.round((1 - Math.min(1, avgLum / 115)) * 100)));
+
+    // 2. Fog / Low Visibility Score (0-100)
+    const isTooDark = avgLum < 58;
+    const fogScore = isTooDark ? 0 : Math.max(0, Math.min(100, Math.round(
       (1 - Math.min(1, contrast / 68)) * 55 +
       (1 - Math.min(1, avgSat / 0.45)) * 30 +
       (avgLum > 120 ? 15 : 0)
     )));
 
-    let level = "safe", label = "Clear Road View", estVis = "6–10 km";
-    if (hazeScore >= 68) { level = "danger"; label = "Dense Fog / Heavy Haze Detected!"; estVis = "< 1.5 km"; }
-    else if (hazeScore >= 45) { level = "warn"; label = "Light Mist / Reduced Contrast"; estVis = "2–4 km"; }
+    // 3. Flood / Waterlogging Score (0-100) — flat murky/reflective lower half
+    const waterRatio = lowerTotal ? lowerWaterPixels / lowerTotal : 0;
+    const flatness = 1 - Math.min(1, lowerStd / 55);
+    const floodScore = isTooDark ? 0 : Math.max(0, Math.min(100, Math.round(waterRatio * 68 + flatness * 32)));
+
+    // 4. Fire / Smoke Score (0-100)
+    const fireRatio = firePixels / n;
+    const smokeRatio = smokePixels / n;
+    const fireScore = Math.max(0, Math.min(100, Math.round(Math.min(1, fireRatio / 0.035) * 75 + Math.min(1, smokeRatio / 0.35) * 25)));
+
+    // Determine primary alert based on selected mode
+    let level = "safe", icon = "☀️", title = "Clear Road Conditions", pinType = null, estNote = "No major hazard detected.";
+    if (mode === "night" || (mode === "all" && isTooDark && fireScore < 45)) {
+      level = nightScore >= 55 ? "warn" : "safe";
+      icon = "🌙";
+      title = nightScore >= 55 ? "Low-Light / Night Road Detected" : "Sufficient Daylight";
+      estNote = nightScore >= 55 ? "Use headlights & check live 6-Hour Weather Predictor for night fog." : `Brightness ${Math.round(avgLum)}/255.`;
+    } else if (mode === "fire" || (mode === "all" && fireScore >= 52)) {
+      level = fireScore >= 52 ? "danger" : fireScore >= 30 ? "warn" : "safe";
+      icon = fireScore >= 30 ? "🔥" : "☀️";
+      title = fireScore >= 52 ? "Possible Fire / Smoke Detected!" : fireScore >= 30 ? "Slight Smoke / Warm Glow" : "No Fire / Smoke Detected";
+      pinType = fireScore >= 52 ? "block" : null;
+      estNote = fireScore >= 52 ? "Stay clear & call 101 (Fire) / 112 immediately!" : "Looks safe from flame/smoke anomalies.";
+    } else if (mode === "flood" || (mode === "all" && floodScore >= 66)) {
+      level = floodScore >= 66 ? "danger" : floodScore >= 48 ? "warn" : "safe";
+      icon = floodScore >= 48 ? "🌊" : "🛣️";
+      title = floodScore >= 66 ? "Possible Waterlogging / Flood!" : floodScore >= 48 ? "Wet / Reflective Road Surface" : "No Flood Detected";
+      pinType = floodScore >= 66 ? "flood" : null;
+      estNote = floodScore >= 66 ? "Do NOT drive through deep water — take alternate route!" : "Road surface looks reasonably dry.";
+    } else {
+      level = fogScore >= 68 ? "danger" : fogScore >= 45 ? "warn" : "safe";
+      icon = fogScore >= 68 ? "🌫️" : fogScore >= 45 ? "⛅" : "☀️";
+      title = fogScore >= 68 ? "Dense Fog / Heavy Haze Detected!" : fogScore >= 45 ? "Light Mist / Reduced Visibility" : "Clear Daytime Road View";
+      pinType = fogScore >= 45 ? "fog" : null;
+      estNote = fogScore >= 68 ? "Est. visibility < 1.5 km. Slow down & turn ON fog lights." : fogScore >= 45 ? "Est. visibility 2–4 km." : "Est. visibility 6–10 km.";
+    }
+
+    const barColor = (v) => (v >= 66 ? "#ef4444" : v >= 42 ? "#f59e0b" : "#22c55e");
+    const makeBar = (lbl, val) => `
+      <div class="haze-bar-item">
+        <div class="haze-bar-top"><span>${lbl}</span><span>${val}%</span></div>
+        <div class="haze-bar-track"><div class="haze-bar-fill" style="width:${val}%;background:${barColor(val)};"></div></div>
+      </div>`;
 
     els.hazeResult.hidden = false;
     els.hazeResult.className = `haze-result lvl-${level}`;
     els.hazeResult.innerHTML = `
-      <strong>${level === "danger" ? "🌫️" : level === "warn" ? "⛅" : "☀️"} ${label}</strong><br/>
-      Haze Score: <b>${hazeScore}/100</b> · Est. Visibility: <b>${estVis}</b> · Contrast: <b>${Math.round(contrast)}</b>
-      ${hazeScore >= 45 ? `<div style="margin-top:6px;"><button type="button" class="solver-act-btn sos" id="btnPinDetectedFog">📍 Pin Fog Hazard on Map</button></div>` : ""}
+      <strong>${icon} ${title}</strong><br/>
+      <small style="color:#cbd5e1;">${estNote} <span style="opacity:0.7;">(Visual heuristic check)</span></small>
+      <div class="haze-bars">
+        ${makeBar("🌫️ Fog", fogScore)}
+        ${makeBar("🌊 Flood", floodScore)}
+        ${makeBar("🔥 Fire", fireScore)}
+        ${makeBar("🌙 Night", nightScore)}
+      </div>
+      ${pinType ? `<div style="margin-top:6px;"><button type="button" class="solver-act-btn sos" id="btnPinDetectedHazard">📍 Pin ${pinType.toUpperCase()} Hazard on Map</button></div>` : ""}
     `;
-    const pinBtn = els.hazeResult.querySelector("#btnPinDetectedFog");
+
+    const pinBtn = els.hazeResult.querySelector("#btnPinDetectedHazard");
     if (pinBtn) {
       pinBtn.addEventListener("click", () => {
         state.hazards.push({
-          id: "cam_fog_" + Date.now(), type: "fog",
+          id: "cam_" + Date.now(), type: pinType,
           lat: state.from.lat, lon: state.from.lon,
-          radius: 750, note: `Camera detected fog (haze ${hazeScore}/100)`
+          radius: (HAZARD_META[pinType] || HAZARD_META.fog).radius,
+          verified: 1, expiresAt: Date.now() + HAZARD_TTL_MS,
+          note: `Camera check alert: ${title}`
         });
         saveJson(HAZARDS_KEY, state.hazards);
         if (liveChannel) liveChannel.postMessage({ type: "hazards_sync", hazards: state.hazards });
         renderActiveHazards();
         updateSafetyBanner();
         if (state.to) findSafeRoutes();
-        showToast("Fog hazard pinned from camera analysis!");
+        showToast(`${pinType.toUpperCase()} hazard pinned from camera check!`);
       });
     }
-    addLog("CAMERA", `Visibility check: ${label} (haze ${hazeScore}/100, est. ${estVis}).`, level === "danger" ? "danger" : level === "warn" ? "warn" : "safe");
-    speak(`Road visibility check complete. ${label}. Estimated visibility ${estVis}.`);
+    addLog("CAMERA", `Road check: ${title} (Fog ${fogScore}%, Flood ${floodScore}%, Fire ${fireScore}%, Night ${nightScore}%).`, level === "danger" ? "danger" : level === "warn" ? "warn" : "safe");
+    speak(`Road check complete. ${title}. ${estNote}`);
   }
 
   function startAutoMonitoring() {

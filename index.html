@@ -9,12 +9,12 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
   <script>
     if ("caches" in window) {
       caches.keys().then(function(keys) {
         keys.forEach(function(k) {
-          if (k !== "pathshift-realworld-v8") caches.delete(k);
+          if (k !== "pathshift-realworld-v9") caches.delete(k);
         });
       });
     }
@@ -330,10 +330,17 @@
 
           <section class="card">
             <div class="card-head">
-              <h2>📷 Fog Camera Check</h2>
-              <span class="mini-hint">Canvas AI</span>
+              <h2>📷 Smart Road Hazard Check</h2>
+              <span class="mini-hint">All Checks</span>
             </div>
-            <p class="helper-text" style="margin-top:0;margin-bottom:8px;">Analyze a daytime road photo or live camera for fog haze &amp; visibility.</p>
+            <p class="helper-text" style="margin-top:0;margin-bottom:6px;">Scan a road photo or live camera for <strong>Fog, Flood, Fire/Smoke &amp; Night Darkness</strong>.</p>
+            <select id="camCheckMode" class="cam-mode-select" aria-label="Hazard check type">
+              <option value="all">🔍 Check ALL (Fog + Flood + Fire + Night)</option>
+              <option value="fog">🌫️ Fog / Low Visibility Only</option>
+              <option value="flood">🌊 Flood / Waterlogging Only</option>
+              <option value="fire">🔥 Fire / Smoke Only</option>
+              <option value="night">🌙 Darkness / Night Visibility</option>
+            </select>
             <div class="sos-btn-row">
               <button type="button" class="btn btn-chip" id="btnStartCam">📸 Camera</button>
               <label class="btn btn-chip" style="cursor:pointer;">
@@ -343,7 +350,7 @@
             </div>
             <div class="cam-wrap" id="camWrap" hidden>
               <video id="camVideo" autoplay playsinline muted></video>
-              <button type="button" class="btn btn-primary full-width" id="btnAnalyzeFrame" style="margin-top:6px;">Analyze Visibility Now</button>
+              <button type="button" class="btn btn-primary full-width" id="btnAnalyzeFrame" style="margin-top:6px;">Analyze Road Now</button>
             </div>
             <canvas id="hazeCanvas" hidden></canvas>
             <div class="haze-result" id="hazeResult" hidden></div>
@@ -474,9 +481,9 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="i18n.js?v=8"></script>
-  <script src="data.js?v=8"></script>
-  <script src="routing.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="i18n.js?v=9"></script>
+  <script src="data.js?v=9"></script>
+  <script src="routing.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
